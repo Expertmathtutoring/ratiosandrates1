@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>📊 Ratios & Rates Game</title>
+<style>
+body { margin:0; font-family:Arial,sans-serif; overflow:hidden; }
+#levelSelectBox {
+  position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  background:white; padding:20px; border-radius:10px;
+  font-size:20px; box-shadow:0 4px 6px rgba(0,0,0,0.3);
+  text-align:center; z-index:20;
+}
+#questionBox {
+  position:absolute; top:10px; left:50%; transform:translateX(-50%);
+  background:white; padding:15px 20px; border-radius:10px;
+  font-size:18px; box-shadow:0 4px 6px rgba(0,0,0,0.3);
+  z-index:10; display:flex; flex-direction:column; align-items:center; gap:10px;
+}
+#choices {
+  display:grid; grid-template-columns:repeat(2, 160px); gap:10px; margin-top:5px;
+}
+.choiceBtn {
+  padding:8px 12px; font-size:16px; border:none; border-radius:8px;
+  background:#0077cc; color:white; cursor:pointer; transition:background .3s;
+}
+.choiceBtn:hover { background:#005fa3; }
+#answerInput {
+  font-size:18px; padding:6px; width:280px; text-align:center;
+  border:2px solid #333; border-radius:6px;
+}
+#submitBtn, #hintBtn { padding:6px 12px; font-size:16px; cursor:pointer; }
+#hintBtn { background:orange; color:white; border:none; border-radius:6px; }
+#correctPopup {
+  position:absolute; top:180px; left:50%; transform:translateX(-50%);
+  font-size:24px; font-weight:bold; color:green; opacity:0;
+  transition:opacity .5s ease; z-index:20;
+}
+#hintDisplay {
+  position:absolute; top:150px; left:50%; transform:translateX(-50%);
+  font-size:18px; font-weight:bold; color:orange; z-index:20;
+}
+#restartBtn, #homeBtn {
+  position:absolute; top:10px; font-size:16px; padding:5px 10px;
+  cursor:pointer; z-index:10;
+}
+#restartBtn { right:10px; }
+#homeBtn { left:10px; }
+canvas { display:block; pointer-events:none; }
+</style>
+</head>
+<body>
+
+<div id="levelSelectBox">
+  <h2>Select Difficulty Level</h2>
+  <button onclick="startGame(1)">Level 1 (Easy)</button><br><br>
+  <button onclick="startGame(2)">Level 2 (Medium)</button><br><br>
+  <button onclick="startGame(3)">Level 3 (Hard)</button>
+</div>
+
+<div id="questionBox" style="display:none;">
+  <span id="question">Loading...</span>
+  <input id="answerInput" type="text" placeholder="Drop or Click your answer here" autocomplete="off">
+  <div id="choices"></div>
+  <div>
+    <button id="submitBtn">Submit</button>
+    <button id="hintBtn">Hint</button>
+  </div>
+</div>
+
+<div id="hintDisplay"></div>
+<div id="correctPopup">✅ Correct!</div>
+<button id="restartBtn">Restart</button>
+<button id="homeBtn">Home</button>
+<canvas id="gameCanvas"></canvas>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+<script>
+// --- Three.js setup ---
+const canvas = document.getElementById("gameCanvas");
+const renderer = new THREE.WebGLRenderer({canvas});
+renderer.setSize(window.innerWidth, window.innerHeight);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+camera.position.set(0,10,20); camera.lookAt(0,0,0);
+const light = new THREE.DirectionalLight(0xffffff,1);
+light.position.set(10,20,10).normalize(); scene.add(light);
+scene.add(new THREE.AmbientLight(0x404040,1.5));
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(100,100), new THREE.MeshLambertMaterial({color:0x228B22}));
+ground.rotation.x = -Math.PI/2; scene.add(ground);
+
+const player = new THREE.Mesh(new THREE.BoxGeometry(1,1,1), new THREE.MeshLambertMaterial({color:0x0000ff}));
+player.position.set(0,0.5,0); scene.add(player);
+
+let barriers=[];
+function createStairsAndBarriers(){
+  barriers.forEach(b=>scene.remove(b.mesh)); barriers=[];
+  let x=0, z=0;
+  for(let i=0;i<10;i++){
+    const step = new THREE.Mesh(new THREE.BoxGeometry(3,0.5,3), new THREE.MeshLambertMaterial({color:0x8B4513}));
+    step.position.set(x,0.25 + i*0.5, z); scene.add(step);
+    const barrier = new THREE.Mesh(new THREE.BoxGeometry(2,2,2), new THREE.MeshLambertMaterial({color:0xff0000}));
+    barrier.position.set(x,1 + i*0.5, z-3); scene.add(barrier);
+    barriers.push({mesh:barrier}); x = (i%2===0? x+4 : x-4); z -= 5;
+  }
+}
+
+// --- Ratios & Rates Questions ---
+let difficultyLevel=1;
+const qBank = [
+  // Level 1
+  {level:1,q:"Simplify 8:12", a:"2:3", choices:["2:3","4:6","3:2"], hint:"Divide both numbers by 4."},
+  {level:1,q:"Equivalent to 10:15?", a:"2:3", choices:["2:3","3:2","5:7"], hint:"Divide both by 5."},
+  {level:1,q:"Simplify 9:27", a:"1:3", choices:["1:3","3:1","3:9"], hint:"Divide both by 9."},
+  {level:1,q:"Simplify 12:16", a:"3:4", choices:["3:4","4:3","6:8"], hint:"Divide both by 4."},
+  {level:1,q:"Equivalent to 14:21?", a:"2:3", choices:["2:3","3:2","7:14"], hint:"Divide both by 7."},
+
+  // Level 2
+  {level:2,q:"2 cups milk : 5 cups flour. Flour for 6 cups milk?", a:"15", choices:["15","12","10"], hint:"2/5 = 6/x."},
+  {level:2,q:"Cyclist 45 km in 3 hrs. Speed?", a:"15", choices:["15","12","20"], hint:"Speed = distance ÷ time."},
+  {level:2,q:"Boys:Girls = 7:5. 21 boys, how many girls?", a:"15", choices:["15","12","10"], hint:"7/5 = 21/x."},
+  {level:2,q:"Simplify 24:36", a:"2:3", choices:["2:3","3:2","4:5"], hint:"Divide both by 12."},
+  {level:2,q:"Car 60 km in 2 hrs. Distance in 5 hrs?", a:"150", choices:["150","120","180"], hint:"Distance = speed × time."},
+
+  // Level 3
+  {level:3,q:"Train 300 km in 2.5 hrs. Speed?", a:"120", choices:["120","100","150"], hint:"Speed = distance ÷ time."},
+  {level:3,q:"Map scale 1:10000. 5 cm map distance in meters?", a:"500", choices:["500","50","1000"], hint:"Multiply by scale factor."},
+  {level:3,q:"Mix paint & water 5:2. 25 L paint, water?", a:"10", choices:["10","12","8"], hint:"5/2 = 25/x."},
+  {level:3,q:"Car 15 L/100 km. Fuel for 350 km?", a:"52.5", choices:["52.5","50","55"], hint:"15/100 = x/350."},
+  {level:3,q:"John runs 3 km in 10 min. Time for 9 km?", a:"30", choices:["30","25","35"], hint:"Time ∝ distance."},
+  {level:3,q:"Factory 120 units in 8 hrs. Units in 10 hrs?", a:"150", choices:["150","140","160"], hint:"Units ∝ time."},
+  {level:3,q:"Car 200 km at 80 km/h. Time?", a:"2.5", choices:["2.5","2","3"], hint:"Time = distance ÷ speed."}
+];
+
+let questions=[], currentBarrier=0;
+
+// Shuffle helper
+function shuffleArray(array){
+  for(let i=array.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [array[i],array[j]]=[array[j],array[i]];
+  }
+  return array;
+}
+
+// Generate exactly 10 questions for the level
+function generateQuestions(){
+  const levelQuestions = qBank.filter(q=>q.level===difficultyLevel);
+  questions = [];
+  for(let i=0;i<10;i++){
+    questions.push(levelQuestions[Math.floor(Math.random()*levelQuestions.length)]);
+  }
+  currentBarrier=0; loadQuestion();
+}
+
+// DOM
+const questionEl=document.getElementById("question");
+const answerInput=document.getElementById("answerInput");
+const choicesDiv=document.getElementById("choices");
+const submitBtn=document.getElementById("submitBtn");
+const correctPopup=document.getElementById("correctPopup");
+const hintBtn=document.getElementById("hintBtn");
+const hintDisplay=document.getElementById("hintDisplay");
+
+// Load question
+function loadQuestion(){
+  if(currentBarrier<questions.length){
+    const qObj=questions[currentBarrier];
+    questionEl.textContent=qObj.q;
+    answerInput.value="";
+    answerInput.focus();
+    hintDisplay.textContent="";
+    choicesDiv.innerHTML="";
+
+    // Randomize choices
+    const shuffledChoices = shuffleArray([...qObj.choices]);
+    shuffledChoices.forEach(ch=>{
+      let btn=document.createElement("button");
+      btn.textContent=ch; btn.className="choiceBtn";
+      btn.draggable=true;
+      btn.addEventListener("click",()=>{answerInput.value=ch;});
+      btn.addEventListener("dragstart",(e)=>{e.dataTransfer.setData("text/plain",ch);});
+      choicesDiv.appendChild(btn);
+    });
+
+    answerInput.addEventListener("dragover",(e)=>{e.preventDefault();});
+    answerInput.addEventListener("drop",(e)=>{e.preventDefault(); answerInput.value=e.dataTransfer.getData("text/plain");});
+  } else {
+    confetti({particleCount:300, spread:150, origin:{y:0.6}});
+    setTimeout(()=>{
+      alert("🎉 Level Complete! Choose a level to continue.");
+      document.getElementById("levelSelectBox").style.display="block";
+      document.getElementById("questionBox").style.display="none";
+      player.position.set(0,0.5,0);
+    },500);
+  }
+}
+
+// UI Feedback
+function showCorrectPopup(){correctPopup.style.opacity="1"; setTimeout(()=>{correctPopup.style.opacity="0";},1000);}
+function applause(){new Audio("https://www.soundjay.com/human/applause-8.mp3").play();}
+
+// Submit answer
+function submitAnswer(){
+  const student = answerInput.value.trim();
+  const correct = questions[currentBarrier].a.trim();
+  const normalize = str => str.replace(/\s+/g,'').replace(/\//g,':');
+  if(normalize(student) === normalize(correct)){
+    barriers[currentBarrier].mesh.visible=false;
+    currentBarrier++; showCorrectPopup(); confetti({particleCount:100, spread:70, origin:{y:0.6}}); applause();
+    loadQuestion();
+  } else alert("❌ Try again!");
+}
+submitBtn.addEventListener("click",submitAnswer);
+
+// Enter key submission
+answerInput.addEventListener("keydown", function(e){
+  if(e.key==="Enter"){ e.preventDefault(); submitAnswer(); }
+});
+
+// Hints
+hintBtn.addEventListener("click",()=>{if(currentBarrier<questions.length) hintDisplay.textContent="Hint: "+questions[currentBarrier].hint;} );
+
+// Restart / Home
+document.getElementById("restartBtn").addEventListener("click",()=>{createStairsAndBarriers(); generateQuestions(); player.position.set(0,0.5,0);});
+document.getElementById("homeBtn").addEventListener("click",()=>{document.getElementById("levelSelectBox").style.display="block"; document.getElementById("questionBox").style.display="none"; player.position.set(0,0.5,0);});
+
+// Start
+function startGame(level){
+  difficultyLevel=level;
+  document.getElementById("levelSelectBox").style.display="none";
+  document.getElementById("questionBox").style.display="flex";
+  createStairsAndBarriers(); generateQuestions(); player.position.set(0,0.5,0);
+}
+
+// Animate
+function animate(){requestAnimationFrame(animate); renderer.render(scene,camera);} animate();
+</script>
+</body>
+</html>
